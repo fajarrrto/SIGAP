@@ -2218,10 +2218,95 @@
     }
 
     /**
+     * Cek apakah suatu tanggal (Date atau string) adalah tanggal merah Libur Nasional (SKB 3 Menteri).
+     */
+    function isNationalHolidayDate(dateOrYmd) {
+      const ymd = (dateOrYmd instanceof Date) ? getLocalDateString(dateOrYmd) : normalizeToYmd(dateOrYmd);
+      if (!ymd || typeof getIndonesianHolidayInfo !== 'function') return false;
+      const hol = getIndonesianHolidayInfo(ymd);
+      return !!(hol && hol.type === 'national');
+    }
+
+    /**
+     * Cek apakah tanggal 25 pada bulan & tahun tertentu adalah tanggal merah
+     * (Hari Libur Nasional atau Akhir Pekan Sabtu/Minggu).
+     * Jika tgl 25 tanggal merah, hitungan kerja / cut-off berakhir s/d tanggal 24 (atau Jumat sebelumnya bila 25 Minggu).
+     */
+    function isMonth25RedDate(year, monthIndex) {
+      const y = Number(year);
+      if (isNaN(y) || monthIndex < 0 || monthIndex > 11) return null;
+      const d25 = new Date(y, monthIndex, 25);
+      const ymd25 = getLocalDateString(d25);
+      const dayOfWeek = d25.getDay();
+      const hol25 = typeof getIndonesianHolidayInfo === 'function' ? getIndonesianHolidayInfo(ymd25) : null;
+      const isNational = !!(hol25 && hol25.type === 'national');
+      const isWeekend = (dayOfWeek === 0 || dayOfWeek === 6);
+
+      if (!isNational && !isWeekend) return null;
+
+      const cutOffDay = (dayOfWeek === 0 && !isNational) ? 23 : 24;
+      const mm = String(monthIndex + 1).padStart(2, '0');
+      return {
+        ymd25,
+        isNational,
+        isWeekend,
+        holidayName: hol25 ? hol25.name : (dayOfWeek === 0 ? 'Hari Minggu' : 'Hari Sabtu'),
+        cutOffDay,
+        cutOffYmd: `${y}-${mm}-${String(cutOffDay).padStart(2, '0')}`
+      };
+    }
+
+    /**
+     * Ambil tahun & index bulan aktif dari dropdown (atau fallback dari baris data terbaru).
+     */
+    function getActivePeriodInfo() {
+      const yearSelectEl = document.getElementById('yearSelect');
+      const monthSelectEl = document.getElementById('monthSelect');
+      let year = Number(yearSelectEl?.value || new Date().getFullYear());
+      const monthVal = (monthSelectEl?.value || '').trim().toLowerCase();
+      let monthIndex = bulanIndoMap.findIndex(m => monthVal === m.toLowerCase() || monthVal.includes(m.toLowerCase()));
+
+      if (monthIndex === -1 && rawRowsData && rawRowsData.length > 0) {
+        const ymds = rawRowsData.map(r => normalizeToYmd(r.tanggal)).filter(Boolean).sort();
+        if (ymds.length > 0) {
+          const [y, m] = ymds[ymds.length - 1].split('-').map(Number);
+          year = y;
+          monthIndex = m - 1;
+        }
+      }
+      return { year, monthIndex };
+    }
+
+    /**
+     * Filter baris hari kerja efektif:
+     * - Mengecualikan akhir pekan (Sabtu & Minggu)
+     * - Jika tanggal 25 pada periode aktif adalah tanggal merah (Libur Nasional / Akhir Pekan),
+     *   maka total hitungan kerja menjadi sampai tanggal 24 (tanggal >= 25 tidak dihitung).
+     */
+    function getEffectiveWorkDaysRows(rows) {
+      if (!rows || rows.length === 0) return [];
+      const { year, monthIndex } = getActivePeriodInfo();
+      const red25Info = isMonth25RedDate(year, monthIndex);
+
+      return rows.filter(r => {
+        const info = parseTanggalComponents(r.tanggal);
+        if (info.isWeekend) return false;
+        if (red25Info && red25Info.isNational) {
+          const ymd = normalizeToYmd(r.tanggal);
+          if (ymd && ymd >= red25Info.ymd25) {
+            return false;
+          }
+        }
+        return true;
+      });
+    }
+
+    /**
      * Hitung tanggal cut-off gajian:
      * Standar tanggal 25.
      * Jika tgl 25 hari Sabtu (weekend) -> mundur ke tgl 24 (Jumat).
      * Jika tgl 25 hari Minggu (weekend) -> tgl 24 Sabtu (weekend) -> mundur ke tgl 23 (Jumat).
+     * Jika tgl 25 hari kerja tapi tanggal merah (Libur Nasional) -> mundur ke tgl 24 (atau Jumat sebelumnya jika 24 akhir pekan).
      */
     function getPaydayDate(year, monthIndex) {
       const d = new Date(year, monthIndex, 25);
@@ -2230,6 +2315,10 @@
         d.setDate(24);
       } else if (dayOfWeek === 0) {
         d.setDate(23);
+      } else if (isNationalHolidayDate(d)) {
+        d.setDate(24);
+        if (d.getDay() === 0) d.setDate(22);
+        else if (d.getDay() === 6) d.setDate(23);
       }
       return d;
     }
@@ -2268,8 +2357,7 @@
     }
 
     /**
-     * Menghitung Hari Ke- (Hari kerja Senin - Jumat) sejak awal periode penggajian hingga tanggal target.
-     * Awal periode adalah 1 hari setelah cut-off gajian bulan sebelumnya.
+     * Menghitung Hari Ke- (Hari kerja Senin - Jumat) sejak awal periode penggajian (tgl 26 bulan sebelumnya) hingga tanggal target.
      */
     function calculateWorkDays(targetDate) {
       const period = getPayrollPeriod(targetDate);
@@ -2279,8 +2367,8 @@
         prevM = 11;
         prevY -= 1;
       }
-      const prevPayday = getPaydayDate(prevY, prevM);
-      let cur = new Date(prevY, prevM, prevPayday.getDate() + 1);
+      // Periode kerja baru selalu dimulai tanggal 26 bulan sebelumnya (tidak pernah menghitung tgl 25 bulan lalu yg libur/cut-off)
+      let cur = new Date(prevY, prevM, 26);
       const targetMidnight = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate()).getTime();
 
       let count = 0;
@@ -2458,7 +2546,11 @@
           document.getElementById('inHariKe').value = workDays + " Hari";
         } else {
           const isWeekend = selectedDate.getDay() === 0 || selectedDate.getDay() === 6;
-          document.getElementById('inHariKe').value = isWeekend ? "Akhir Pekan" : "1 Hari";
+          if (isNationalHolidayDate(selectedYmd)) {
+            document.getElementById('inHariKe').value = "Libur Nasional";
+          } else {
+            document.getElementById('inHariKe').value = isWeekend ? "Akhir Pekan" : "1 Hari";
+          }
         }
         selectStatus('Hadir');
       }
@@ -2475,6 +2567,7 @@
       const elBar = document.getElementById('targetWorkProgressBar');
       const elRemaining = document.getElementById('targetWorkRemainingText');
       const elStatusTag = document.getElementById('targetWorkStatusTag');
+      const elBadge = document.getElementById('targetWorkBadge');
       if (!container || !elHadir || !elTotal || !elPercent || !elBar) return;
 
       if (!rawRowsData || rawRowsData.length === 0) {
@@ -2484,14 +2577,15 @@
         elBar.style.width = "0%";
         if (elRemaining) elRemaining.innerText = "Belum ada data";
         if (elStatusTag) elStatusTag.innerText = "Pilih bulan untuk melihat";
+        if (elBadge) elBadge.innerText = "Bulan Ini";
         return;
       }
 
-      // Hitung hari kerja efektif (hari bukan Sabtu/Minggu di dataset)
-      const workDaysRows = rawRowsData.filter(r => {
-        const info = parseTanggalComponents(r.tanggal);
-        return !info.isWeekend;
-      });
+      const { year, monthIndex } = getActivePeriodInfo();
+      const red25Info = isMonth25RedDate(year, monthIndex);
+
+      // Hitung hari kerja efektif (bukan akhir pekan, dan s/d tgl 24 jika tgl 25 tanggal merah)
+      const workDaysRows = getEffectiveWorkDaysRows(rawRowsData);
       const totalWorkDays = workDaysRows.length > 0 ? workDaysRows.length : rawRowsData.length;
 
       // Hitung total hadir aktual bulan ini
@@ -2508,8 +2602,22 @@
       elPercent.innerText = percent + "%";
       elBar.style.width = percent + "%";
 
+      if (elBadge) {
+        if (red25Info && red25Info.isNational) {
+          elBadge.innerText = `s/d Tgl ${red25Info.cutOffDay} (Tgl 25 Libur)`;
+        } else {
+          elBadge.innerText = "Bulan Ini";
+        }
+      }
+
       if (elRemaining) {
-        elRemaining.innerText = remaining > 0 ? `Sisa ${remaining} hari kerja lagi` : "Target hari kerja terpenuhi!";
+        if (remaining > 0) {
+          elRemaining.innerText = (red25Info && red25Info.isNational)
+            ? `Sisa ${remaining} hari kerja lagi (s/d tgl ${red25Info.cutOffDay})`
+            : `Sisa ${remaining} hari kerja lagi`;
+        } else {
+          elRemaining.innerText = "Target hari kerja terpenuhi!";
+        }
       }
 
       if (elStatusTag) {
@@ -2753,8 +2861,13 @@
       const curMonth = document.getElementById('monthSelect')?.value || '';
       const curYear = document.getElementById('yearSelect')?.value || '';
 
+      const { year: activeYearNum, monthIndex: activeMonthIdx } = getActivePeriodInfo();
+      const red25Info = isMonth25RedDate(activeYearNum, activeMonthIdx);
+
       if (periodLabel && curMonth) {
-        periodLabel.innerText = `${curMonth} ${curYear}`;
+        periodLabel.innerText = (red25Info && red25Info.isNational)
+          ? `${curMonth} ${curYear} • s/d Tgl ${red25Info.cutOffDay}`
+          : `${curMonth} ${curYear}`;
       }
       if (sidebarPeriodEl && curMonth) {
         sidebarPeriodEl.innerText = `${curMonth} ${curYear}`;
@@ -2776,11 +2889,8 @@
         return;
       }
 
-      // Hitung hari kerja efektif (Senin - Jumat)
-      const workDaysRows = rawRowsData.filter(r => {
-        const info = parseTanggalComponents(r.tanggal);
-        return !info.isWeekend;
-      });
+      // Hitung hari kerja efektif (Senin - Jumat, dan s/d tgl 24 jika tgl 25 tanggal merah)
+      const workDaysRows = getEffectiveWorkDaysRows(rawRowsData);
       const totalWorkDays = workDaysRows.length > 0 ? workDaysRows.length : rawRowsData.length;
 
       const filledRows = [];
@@ -2805,7 +2915,13 @@
       if (percentTextEl) percentTextEl.innerText = percent + "%";
       if (progressBarEl) progressBarEl.style.width = percent + "%";
       if (remainingEl) {
-        remainingEl.innerText = remaining > 0 ? `Sisa ${remaining} hari kerja lagi` : "Target bulan ini terpenuhi!";
+        if (remaining > 0) {
+          remainingEl.innerText = (red25Info && red25Info.isNational)
+            ? `Sisa ${remaining} hari kerja lagi (s/d tgl ${red25Info.cutOffDay})`
+            : `Sisa ${remaining} hari kerja lagi`;
+        } else {
+          remainingEl.innerText = "Target bulan ini terpenuhi!";
+        }
       }
       if (motivationEl) {
         if (percent >= 100) motivationEl.innerText = "🎉 Target Tercapai!";
@@ -3225,6 +3341,14 @@
         return;
       }
 
+      const { year: activeYearNum, monthIndex: activeMonthIdx } = getActivePeriodInfo();
+      const red25Info = isMonth25RedDate(activeYearNum, activeMonthIdx);
+      const isRowCutOff25Holiday = (r) => {
+        if (!red25Info || !red25Info.isNational) return false;
+        const ymd = normalizeToYmd(r.tanggal);
+        return !!(ymd && ymd >= red25Info.ymd25);
+      };
+
       // Hitung jumlah baris per kategori untuk badge tombol filter
       let totalHadirCount = 0;
       let totalIzinCount = 0;
@@ -3236,7 +3360,7 @@
         if (st === 'hadir') totalHadirCount++;
         else if (st === 'izin') totalIzinCount++;
         else if (st === 'sakit') totalSakitCount++;
-        else totalBelumCount++;
+        else if (!isRowCutOff25Holiday(r)) totalBelumCount++;
       });
 
       const bAll = document.getElementById('badgeFilterAll');
@@ -3260,7 +3384,7 @@
         else if (currentTableFilter === 'Izin') statusMatch = (st === 'izin');
         else if (currentTableFilter === 'Sakit') statusMatch = (st === 'sakit');
         else if (currentTableFilter === 'Belum') {
-          statusMatch = (!r.status || st === '' || st === '-' || (!Number(r.totalGaji || 0) && st !== 'hadir' && st !== 'izin' && st !== 'sakit'));
+          statusMatch = !isRowCutOff25Holiday(r) && (!r.status || st === '' || st === '-' || (!Number(r.totalGaji || 0) && st !== 'hadir' && st !== 'izin' && st !== 'sakit'));
         }
 
         const tglStr = formatTgl(r.tanggal).toLowerCase();
@@ -3353,6 +3477,9 @@
           filtered.forEach((r, idx) => {
             const isFilled = String(r.status).trim() !== '' && (Number(r.totalGaji || 0) > 0 || r.status.toLowerCase() === 'izin' || r.status.toLowerCase() === 'sakit');
             const tglInfo = parseTanggalComponents(r.tanggal);
+            const rowYmd = normalizeToYmd(r.tanggal);
+            const rowHol = typeof getIndonesianHolidayInfo === 'function' ? getIndonesianHolidayInfo(rowYmd) : null;
+            const isRowNatHol = !!(rowHol && rowHol.type === 'national');
 
             let statusBadge = '';
             let statusBorder = 'border-slate-200/90 hover:border-teal-400';
@@ -3377,6 +3504,13 @@
                   <span>🏥</span> Sakit
                 </span>
               `;
+            } else if (isRowNatHol) {
+              statusBadge = `
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 shadow-2xs">
+                  <span>🎉</span> Libur Nasional
+                </span>
+              `;
+              statusBorder = 'border-rose-200/90 bg-rose-50/20';
             } else {
               statusBadge = `
                 <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-500 border border-slate-200">
@@ -3396,8 +3530,8 @@
             card.innerHTML = `
               <div class="flex items-start justify-between gap-2.5">
                 <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
-                  <div class="flex flex-col items-center justify-center w-11 h-12 rounded-xl border ${tglInfo.isWeekend ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-teal-50/60 border-teal-100 text-slate-800'} shadow-2xs shrink-0">
-                    <span class="text-[10px] font-bold uppercase tracking-wider ${tglInfo.isWeekend ? 'text-amber-700' : 'text-teal-700'} leading-none">${tglInfo.dayNameShort}</span>
+                  <div class="flex flex-col items-center justify-center w-11 h-12 rounded-xl border ${isRowNatHol ? 'bg-rose-50 border-rose-200 text-rose-900' : (tglInfo.isWeekend ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-teal-50/60 border-teal-100 text-slate-800')} shadow-2xs shrink-0">
+                    <span class="text-[10px] font-bold uppercase tracking-wider ${isRowNatHol ? 'text-rose-700' : (tglInfo.isWeekend ? 'text-amber-700' : 'text-teal-700')} leading-none">${tglInfo.dayNameShort}</span>
                     <span class="text-base sm:text-lg font-black leading-tight">${tglInfo.dayNum}</span>
                     <span class="text-[10px] font-semibold text-slate-400 leading-none">${tglInfo.monthNameShort}</span>
                   </div>
@@ -3406,9 +3540,11 @@
                     <h4 class="text-xs sm:text-sm font-bold text-slate-900 truncate">${tglInfo.dayName}, ${tglInfo.dayNum} ${tglInfo.monthName} ${tglInfo.yearNum}</h4>
                     <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
                       <span class="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200/80">
-                        ${r.hariKe || '-'}
+                        ${(isRowNatHol && !isFilled) ? 'Tanggal Merah' : (r.hariKe || '-')}
                       </span>
                       ${tglInfo.isWeekend ? '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200">Akhir Pekan</span>' : ''}
+                      ${rowHol ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md ${isRowNatHol ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-teal-50 text-teal-700 border-teal-200'} border">${isRowNatHol ? '🎉' : '🏖️'} ${rowHol.name}</span>` : ''}
+                      ${isRowCutOff25Holiday(r) ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200">Cut-off s/d Tgl ${red25Info.cutOffDay}</span>` : ''}
                     </div>
                   </div>
                 </div>
@@ -3480,8 +3616,13 @@
           filtered.forEach((r, idx) => {
             const isFilled = String(r.status).trim() !== '' && (Number(r.totalGaji || 0) > 0 || r.status.toLowerCase() === 'izin' || r.status.toLowerCase() === 'sakit');
             const tglInfo = parseTanggalComponents(r.tanggal);
+            const rowYmd = normalizeToYmd(r.tanggal);
+            const rowHol = typeof getIndonesianHolidayInfo === 'function' ? getIndonesianHolidayInfo(rowYmd) : null;
+            const isRowNatHol = !!(rowHol && rowHol.type === 'national');
             const tr = document.createElement('tr');
-            tr.className = isFilled ? "hover:bg-slate-50/80 transition-colors" : "hover:bg-amber-50/40 bg-slate-50/40 text-slate-400";
+            tr.className = isFilled
+              ? "hover:bg-slate-50/80 transition-colors"
+              : (isRowNatHol ? "bg-rose-50/30 hover:bg-rose-50/60 text-rose-800" : "hover:bg-amber-50/40 bg-slate-50/40 text-slate-400");
 
             let badgeColor = "bg-emerald-100 text-emerald-800 border-emerald-200";
             if (String(r.status).toLowerCase() === 'izin') badgeColor = "bg-amber-100 text-amber-800 border-amber-200";
@@ -3489,14 +3630,19 @@
 
             tr.innerHTML = `
               <td class="py-3 px-3.5 whitespace-nowrap">
-                <div class="flex items-center gap-2">
-                  <span class="text-xs font-bold ${isFilled ? 'text-slate-900' : 'text-slate-400'}">${tglInfo.fullStr}</span>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-xs font-bold ${isFilled ? 'text-slate-900' : (isRowNatHol ? 'text-rose-800' : 'text-slate-400')}">${tglInfo.fullStr}</span>
                   ${tglInfo.isWeekend ? '<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">Weekend</span>' : ''}
+                  ${rowHol ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded border ${isRowNatHol ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-teal-50 text-teal-700 border-teal-200'}">${isRowNatHol ? '🎉' : '🏖️'} ${rowHol.name}</span>` : ''}
                 </div>
               </td>
-              <td class="py-3 px-3 text-center whitespace-nowrap text-slate-600 font-semibold">${r.hariKe || '-'}</td>
+              <td class="py-3 px-3 text-center whitespace-nowrap text-slate-600 font-semibold">${(isRowNatHol && !isFilled) ? 'Tanggal Merah' : (r.hariKe || '-')}</td>
               <td class="py-3 px-3 text-center whitespace-nowrap">
-                ${isFilled ? `<span class="px-2.5 py-1 text-xs font-bold rounded-full border ${badgeColor}">${r.status}</span>` : `<span class="px-2 py-0.5 text-xs rounded-full bg-slate-100 text-slate-500 border border-slate-200">-</span>`}
+                ${isFilled
+                  ? `<span class="px-2.5 py-1 text-xs font-bold rounded-full border ${badgeColor}">${r.status}</span>`
+                  : (isRowNatHol
+                    ? `<span class="px-2.5 py-1 text-xs font-bold rounded-full bg-rose-50 text-rose-700 border border-rose-200">🎉 Libur Nasional</span>`
+                    : `<span class="px-2 py-0.5 text-xs rounded-full bg-slate-100 text-slate-500 border border-slate-200">-</span>`)}
               </td>
               <td class="py-3 px-3.5 text-right whitespace-nowrap text-slate-600 tabular-nums">${idr(r.gajiHarian)}</td>
               <td class="py-3 px-3.5 text-right whitespace-nowrap text-slate-600 tabular-nums">${idr(r.uangMakan)}</td>
@@ -3640,8 +3786,14 @@
       }
 
       allYmds.sort();
+      const { year: calPeriodYear, monthIndex: calPeriodMonthIdx } = getActivePeriodInfo();
+      const red25Info = isMonth25RedDate(calPeriodYear, calPeriodMonthIdx);
+
       const startYmd = allYmds[0];
-      const endYmd = allYmds[allYmds.length - 1];
+      let endYmd = allYmds[allYmds.length - 1];
+      if (red25Info && red25Info.isNational && endYmd < red25Info.ymd25) {
+        endYmd = red25Info.ymd25;
+      }
 
       const [sY, sM, sD] = startYmd.split('-').map(Number);
       const [eY, eM, eD] = endYmd.split('-').map(Number);
@@ -3893,6 +4045,12 @@
                 </span>
               `).join('')}
             </div>
+            ${(red25Info && red25Info.isNational) ? `
+              <div class="pt-1.5 border-t border-rose-100 text-[10px] sm:text-[11px] font-bold text-rose-800 flex items-center gap-1.5">
+                <span>📌</span>
+                <span>Karena tanggal 25 merupakan tanggal merah (${red25Info.holidayName}), total hitungan kerja periode ini berakhir sampai tanggal ${red25Info.cutOffDay}.</span>
+              </div>
+            ` : ''}
           </div>
         `;
       } else {
