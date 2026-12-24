@@ -1008,6 +1008,75 @@
       <!-- ================= TAMPILAN 1: DASHBOARD ABSENSI (APPLE / IOS MINIMALIST CLEAN) ================= -->
       <div id="viewDashboardSection" class="space-y-3 sm:space-y-4">
 
+        <!-- HERO KPI BANNER: TOTAL PENDAPATAN SAAT INI & ESTIMASI TAKE HOME PAY -->
+        <section id="heroIncomeKpiBanner"
+          class="bg-gradient-to-br from-white via-emerald-50/40 to-teal-50/60 p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-emerald-200/80 shadow-xs ring-1 ring-emerald-500/10 space-y-3.5">
+          <!-- Top Bar -->
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-2">
+              <div class="w-8 h-8 rounded-2xl bg-emerald-100/90 text-emerald-800 flex items-center justify-center text-sm font-bold border border-emerald-200 shadow-2xs">
+                💎
+              </div>
+              <div>
+                <h2 class="text-xs sm:text-sm font-bold text-slate-900 tracking-tight">Ringkasan Pendapatan &amp; Proyeksi THP</h2>
+                <p class="text-[10px] sm:text-[11px] text-slate-500 font-medium">Akumulasi aktual saat ini dibandingkan estimasi akhir periode</p>
+              </div>
+            </div>
+            <span id="heroPeriodPill"
+              class="text-[10px] sm:text-[11px] font-bold px-2.5 py-1 rounded-full bg-white text-teal-800 border border-teal-200/80 shadow-2xs">
+              Memuat periode...
+            </span>
+          </div>
+
+          <!-- Two Main Metric Blocks -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <!-- 1. Total Pendapatan Saat Ini (Aktual THP) -->
+            <div class="bg-white/95 p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 shadow-2xs flex flex-col justify-between space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] sm:text-[11px] font-extrabold uppercase text-slate-500 tracking-wider">Total Pendapatan Saat Ini</span>
+                <span class="inline-flex items-center gap-1 text-[10px] font-bold bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200/80">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> Aktual THP
+                </span>
+              </div>
+              <div class="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight tabular-nums leading-tight" id="heroCurrentIncome">
+                Rp0
+              </div>
+              <p id="heroCurrentBreakdown" class="text-[11px] text-slate-500 font-medium truncate">
+                Menghitung pendapatan tercatat...
+              </p>
+            </div>
+
+            <!-- 2. Estimasi Total Take Home Pay (Proyeksi Full Periode) -->
+            <div class="bg-gradient-to-br from-emerald-50/80 via-white to-teal-50/80 p-3.5 sm:p-4 rounded-2xl border border-emerald-200/90 shadow-2xs flex flex-col justify-between space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] sm:text-[11px] font-extrabold uppercase text-emerald-800 tracking-wider">Estimasi Total Take Home Pay</span>
+                <span id="heroEstimateBadge" class="text-[10px] font-bold bg-white text-emerald-800 px-2 py-0.5 rounded-full border border-emerald-200 shadow-2xs">
+                  Proyeksi Penuh
+                </span>
+              </div>
+              <div class="text-2xl sm:text-3xl font-black text-emerald-950 tracking-tight tabular-nums leading-tight" id="heroEstimatedTHP">
+                Rp0
+              </div>
+              <p id="heroEstimateBreakdown" class="text-[11px] text-emerald-700 font-semibold truncate">
+                Menghitung proyeksi periode...
+              </p>
+            </div>
+          </div>
+
+          <!-- Progress Track -->
+          <div class="space-y-1 pt-0.5">
+            <div class="w-full bg-slate-200/70 rounded-full h-2 overflow-hidden">
+              <div id="heroIncomeProgressBar"
+                class="h-full bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 rounded-full transition-all duration-700"
+                style="width: 0%"></div>
+            </div>
+            <div class="flex items-center justify-between text-[10px] sm:text-[11px] text-slate-500 font-semibold">
+              <span id="heroIncomeProgressText">0% dari estimasi total take home pay</span>
+              <span id="heroDailyAccrualText" class="text-teal-700 font-bold tabular-nums">Harian + Makan: Rp0</span>
+            </div>
+          </div>
+        </section>
+
         <!-- KPI RINGKASAN FINANSIAL (Apple / iOS Modern Squircle Cards) -->
         <section id="kpiContainer" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
           <!-- 1. KEHADIRAN -->
@@ -1899,6 +1968,15 @@
           formWrapper.classList.remove('hidden');
         } else {
           formWrapper.classList.add('hidden');
+        }
+      }
+
+      const heroIncomeKpiBanner = document.getElementById('heroIncomeKpiBanner');
+      if (heroIncomeKpiBanner) {
+        if (currentSettings.showKpi) {
+          heroIncomeKpiBanner.classList.remove('hidden');
+        } else {
+          heroIncomeKpiBanner.classList.add('hidden');
         }
       }
 
@@ -4307,6 +4385,88 @@
           statKetAdmin.innerText = `Pajak: Rp0`;
         }
       }
+
+      // ================= UPDATE HERO KPI BANNER (PENDAPATAN SAAT INI & ESTIMASI THP) =================
+      const heroPeriodPill = document.getElementById('heroPeriodPill');
+      const heroCurrentIncome = document.getElementById('heroCurrentIncome');
+      const heroCurrentBreakdown = document.getElementById('heroCurrentBreakdown');
+      const heroEstimatedTHP = document.getElementById('heroEstimatedTHP');
+      const heroEstimateBadge = document.getElementById('heroEstimateBadge');
+      const heroEstimateBreakdown = document.getElementById('heroEstimateBreakdown');
+      const heroIncomeProgressBar = document.getElementById('heroIncomeProgressBar');
+      const heroIncomeProgressText = document.getElementById('heroIncomeProgressText');
+      const heroDailyAccrualText = document.getElementById('heroDailyAccrualText');
+
+      const { year: activeYearNum, monthIndex: activeMonthIdx } = getActivePeriodInfo();
+      const red25Info = isMonth25RedDate(activeYearNum, activeMonthIdx);
+
+      const effectiveRows = getEffectiveWorkDaysRows(rows || []);
+      let unfilledWorkDays = 0;
+      effectiveRows.forEach(r => {
+        const st = String(r.status || '').trim().toLowerCase();
+        const isFilled = (st === 'hadir' || st === 'izin' || st === 'sakit');
+        if (!isFilled) unfilledWorkDays++;
+      });
+
+      const dailyAccrual = hitungMakan + hitungGaji;
+      const dailyRate = (Number(currentSettings.gajiHarian) || 0) + (Number(currentSettings.uangMakan) || 0);
+      const potentialExtra = unfilledWorkDays * dailyRate;
+
+      let estimatedTHP = 0;
+      if (isPeriodGapok) {
+        estimatedTHP = (gajiPokokVal - adminFee) + (dailyAccrual + potentialExtra);
+      } else {
+        const projectedTotalDaily = dailyAccrual + potentialExtra;
+        estimatedTHP = projectedTotalDaily > 0 ? Math.max(0, projectedTotalDaily - adminFee) : 0;
+      }
+
+      if (heroPeriodPill) {
+        heroPeriodPill.innerText = (red25Info && red25Info.isNational)
+          ? `${month} ${year} • s/d Tgl ${red25Info.cutOffDay}`
+          : `${month} ${year}`;
+      }
+
+      if (heroCurrentIncome) heroCurrentIncome.innerText = idr(finalTHP);
+
+      if (heroCurrentBreakdown) {
+        if (isPeriodGapok) {
+          const pajakInfo = adminFee > 0 ? ` - Pajak ${idr(adminFee)}` : '';
+          heroCurrentBreakdown.innerText = `Gapok ${idr(gajiPokokVal)} + Harian & Makan ${idr(dailyAccrual)}${pajakInfo}`;
+        } else {
+          heroCurrentBreakdown.innerText = `Dari ${hitungHari} hari hadir (${idr(hitungGaji)} gaji + ${idr(hitungMakan)} makan)`;
+        }
+      }
+
+      if (heroEstimatedTHP) heroEstimatedTHP.innerText = idr(estimatedTHP);
+
+      const totalEffectiveCount = effectiveRows.length;
+      if (heroEstimateBadge) {
+        if (totalEffectiveCount === 0) {
+          heroEstimateBadge.innerText = "Belum Ada Data";
+        } else if (unfilledWorkDays === 0) {
+          heroEstimateBadge.innerText = "✓ Final Tercatat";
+        } else {
+          heroEstimateBadge.innerText = `Full ${totalEffectiveCount} Hari`;
+        }
+      }
+
+      if (heroEstimateBreakdown) {
+        if (totalEffectiveCount === 0) {
+          heroEstimateBreakdown.innerText = "Menunggu sinkronisasi baris periode";
+        } else if (unfilledWorkDays > 0) {
+          heroEstimateBreakdown.innerText = `+${idr(potentialExtra)} potensi dari ${unfilledWorkDays} hari kerja tersisa`;
+        } else {
+          heroEstimateBreakdown.innerText = `Seluruh ${totalEffectiveCount} hari kerja efektif sudah tercatat`;
+        }
+      }
+
+      const incomeRatio = estimatedTHP > 0
+        ? Math.min(100, Math.max(0, Math.round((finalTHP / estimatedTHP) * 100)))
+        : (finalTHP > 0 ? 100 : 0);
+
+      if (heroIncomeProgressBar) heroIncomeProgressBar.style.width = `${incomeRatio}%`;
+      if (heroIncomeProgressText) heroIncomeProgressText.innerText = `${incomeRatio}% dari estimasi total take home pay`;
+      if (heroDailyAccrualText) heroDailyAccrualText.innerText = `Harian + Makan: ${idr(dailyAccrual)}`;
 
       applyTableFilter();
       checkTodayStatus();
