@@ -1013,13 +1013,16 @@
           class="bg-gradient-to-br from-white via-emerald-50/40 to-teal-50/60 p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-emerald-200/80 shadow-xs ring-1 ring-emerald-500/10 space-y-3.5">
           <!-- Top Bar -->
           <div class="flex items-center justify-between gap-2 flex-wrap">
-            <div class="flex items-center gap-2">
-              <div class="w-8 h-8 rounded-2xl bg-emerald-100/90 text-emerald-800 flex items-center justify-center text-sm font-bold border border-emerald-200 shadow-2xs">
-                💎
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-9 h-9 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-xs shrink-0" aria-hidden="true">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" />
+                  <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" />
+                </svg>
               </div>
-              <div>
-                <h2 class="text-xs sm:text-sm font-bold text-slate-900 tracking-tight">Ringkasan Pendapatan &amp; Proyeksi THP</h2>
-                <p class="text-[10px] sm:text-[11px] text-slate-500 font-medium">Akumulasi aktual saat ini dibandingkan estimasi akhir periode</p>
+              <div class="min-w-0">
+                <h2 class="text-xs sm:text-sm font-bold text-slate-900 tracking-tight leading-snug">Ringkasan Pendapatan Harian &amp; Total Pendapatan Take Home Pay</h2>
+                <p class="text-[10px] sm:text-[11px] text-slate-500 font-medium">Akumulasi aktual hari kerja masuk dan estimasi Take Home Pay</p>
               </div>
             </div>
             <span id="heroPeriodPill"
