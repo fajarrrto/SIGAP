@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sigap-v22';
+const CACHE_NAME = 'sigap-v23';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
